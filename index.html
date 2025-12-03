@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Conversor Universal de Imagens (Ilimitado)</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; text-align: center; padding: 40px; background-color: #f0f2f5; color: #333; }
+        .container { max-width: 600px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        h1 { margin-bottom: 10px; color: #007bff; }
+        p { color: #666; margin-bottom: 25px; }
+        
+        .control-group { margin: 20px 0; text-align: left; }
+        label { font-weight: bold; display: block; margin-bottom: 5px; }
+        
+        select, input[type="file"] { width: 100%; padding: 10px; margin-bottom: 15px; border: 1px solid #ddd; border-radius: 6px; box-sizing: border-box; font-size: 16px; }
+        input[type="file"] { border: 2px dashed #007bff; background: #f9f9f9; }
+        
+        button { background-color: #007bff; color: white; border: none; padding: 15px 30px; font-size: 18px; cursor: pointer; border-radius: 6px; width: 100%; transition: background 0.3s; font-weight: bold; }
+        button:hover { background-color: #0056b3; }
+        button:disabled { background-color: #ccc; cursor: not-allowed; }
+        
+        #status { margin-top: 20px; font-weight: bold; color: #444; min-height: 24px; }
+        .progress-bar { width: 100%; background-color: #e9ecef; border-radius: 10px; margin-top: 15px; height: 25px; display: none; overflow: hidden; }
+        .progress-fill { height: 100%; background-color: #28a745; width: 0%; transition: width 0.2s; display: flex; align-items: center; justify-content: center; color: white; font-size: 12px; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Conversor Universal</h1>
+    <p>Converta de qualquer formato para qualquer formato. Processamento local e ilimitado.</p>
+    
+    <div class="control-group">
+        <label for="imageInput">1. Selecione as imagens (Misture WEBP, PNG, JPG...)</label>
+        <input type="file" id="imageInput" multiple accept="image/*">
+    </div>
+
+    <div class="control-group">
+        <label for="formatSelect">2. Para qual formato converter?</label>
+        <select id="formatSelect">
+            <option value="image/jpeg">JPEG (.jpg) - Melhor para fotos, fundo branco</option>
+            <option value="image/png">PNG (.png) - Melhor qualidade, fundo transparente</option>
+            <option value="image/webp">WEBP (.webp) - Mais leve, fundo transparente</option>
+        </select>
+    </div>
+
+    <button id="convertBtn" onclick="processImages()">Converter Tudo</button>
+    
+    <div class="progress-bar" id="progressBarContainer">
+        <div class="progress-fill" id="progressFill">0%</div>
+    </div>
+
+    <div id="status">Aguardando arquivos...</div>
+</div>
+
+<script>
+    async function processImages() {
+        const input = document.getElementById('imageInput');
+        const formatSelect = document.getElementById('formatSelect');
+        const status = document.getElementById('status');
+        const btn = document.getElementById('convertBtn');
+        const progressContainer = document.getElementById('progressBarContainer');
+        const progressFill = document.getElementById('progressFill');
+
+        if (input.files.length === 0) {
+            alert("Selecione pelo menos uma imagem!");
+            return;
+        }
+
+        // Configurações baseadas na escolha do usuário
+        const targetFormat = formatSelect.value;
+        let fileExtension = "jpg";
+        if (targetFormat === "image/png") fileExtension = "png";
+        if (targetFormat === "image/webp") fileExtension = "webp";
+
+        // Trava a UI
+        btn.disabled = true;
+        btn.innerText = "Processando...";
+        progressContainer.style.display = "block";
+        progressFill.style.width = "0%";
+        progressFill.innerText = "0%";
+        
+        const zip = new JSZip();
+        let processedCount = 0;
+
+        const convertImage = (file) => {
+            return new Promise((resolve) => {
+                const reader = new FileReader();
+                reader.readAsDataURL(file);
+                reader.onload = (event) => {
+                    const img = new Image();
+                    img.src = event.target.result;
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        canvas.width = img.width;
+                        canvas.height = img.height;
+                        const ctx = canvas.getContext('2d');
+
+                        // Lógica inteligente de fundo
+                        if (targetFormat === "image/jpeg") {
+                            // Se for JPG, pinta o fundo de branco para evitar fundo preto
+                            ctx.fillStyle = "#FFFFFF";
+                            ctx.fillRect(0, 0, canvas.width, canvas.height);
+                        } else {
+                            // Se for PNG ou WEBP, limpa o canvas para garantir transparência
+                            ctx.clearRect(0, 0, canvas.width, canvas.height);
+                        }
+                        
+                        ctx.drawImage(img, 0, 0);
+
+                        // Converte
+                        const dataUrl = canvas.toDataURL(targetFormat, 0.90);
+                        const base64Data = dataUrl.split(',')[1];
+                        
+                        // Novo nome
+                        const originalName = file.name.substring(0, file.name.lastIndexOf('.')) || file.name;
+                        const newName = `${originalName}.${fileExtension}`;
+                        
+                        zip.file(newName, base64Data, {base64: true});
+                        resolve();
+                    };
+                    img.onerror = () => {
+                        // Se falhar (arquivo corrompido), resolve mesmo assim para não travar o loop
+                        console.error("Erro ao carregar: " + file.name);
+                        resolve();
+                    };
+                };
+            });
+        };
+
+        status.innerText = `Iniciando conversão de ${input.files.length} arquivos para .${fileExtension.toUpperCase()}...`;
+
+        // Processamento em série
+        for (let i = 0; i < input.files.length; i++) {
+            await convertImage(input.files[i]);
+            processedCount++;
+            
+            const percentage = Math.round((processedCount / input.files.length) * 100);
+            progressFill.style.width = percentage + "%";
+            progressFill.innerText = percentage + "%"; // Mostra numero na barra
+            status.innerText = `Processando imagem ${processedCount} de ${input.files.length}`;
+        }
+
+        status.innerText = "Compactando arquivos (criando ZIP)...";
+        
+        zip.generateAsync({type:"blob"}).then(function(content) {
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(content);
+            link.download = `imagens_convertidas_${fileExtension}.zip`;
+            link.click();
+            
+            // Destrava a UI
+            btn.disabled = false;
+            btn.innerText = "Converter Tudo";
+            status.innerText = "Sucesso! Download iniciado.";
+            setTimeout(() => { progressContainer.style.display = "none"; }, 3000);
+        });
+    }
+</script>
+
+</body>
+</html>
